@@ -25,8 +25,9 @@
     });
   }
 
-  // 2. Hero Acoustic Dispersion & Stage Beam Canvas
+  // 2. Hero Acoustic Dispersion & Stage Beam Canvas (Battery-Aware)
   const canvas = document.getElementById("stageCanvas");
+  const heroSection = document.querySelector(".hero");
   const prefersReducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   if (canvas && canvas.getContext) {
@@ -34,6 +35,8 @@
     let width = 0;
     let height = 0;
     let tick = 0;
+    let rafId = null;
+    let isHeroVisible = true;
 
     function resizeCanvas() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -44,7 +47,7 @@
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
 
-    function drawStageDispersion() {
+    function renderFrame() {
       ctx.clearRect(0, 0, width, height);
 
       // Subtle LED pixel matrix grid in upper-right stage zone
@@ -82,19 +85,65 @@
         ctx.lineTo(x, height);
         ctx.stroke();
       }
+    }
 
-      if (!prefersReducedMotion) {
-        tick += 1;
-        requestAnimationFrame(drawStageDispersion);
+    function drawStageDispersion() {
+      if (prefersReducedMotion || !isHeroVisible || document.hidden) {
+        rafId = null;
+        return;
+      }
+      renderFrame();
+      tick += 1;
+      rafId = requestAnimationFrame(drawStageDispersion);
+    }
+
+    function startOrStopCanvas() {
+      if (prefersReducedMotion) {
+        renderFrame();
+        return;
+      }
+      if (isHeroVisible && !document.hidden && !rafId) {
+        rafId = requestAnimationFrame(drawStageDispersion);
+      } else if ((!isHeroVisible || document.hidden) && rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
       }
     }
 
     resizeCanvas();
-    drawStageDispersion();
+    renderFrame();
+    startOrStopCanvas();
+
+    if ("IntersectionObserver" in window && heroSection) {
+      const heroObserver = new IntersectionObserver(
+        (entries) => {
+          isHeroVisible = entries[0]?.isIntersecting ?? true;
+          startOrStopCanvas();
+        },
+        { threshold: 0.05 }
+      );
+      heroObserver.observe(heroSection);
+    }
+
+    document.addEventListener("visibilitychange", startOrStopCanvas);
+
     window.addEventListener("resize", () => {
       resizeCanvas();
-      if (prefersReducedMotion) drawStageDispersion();
+      renderFrame();
     });
+  }
+
+  // Hide mobile thumb bar when RFQ form is visible so it never blocks submit
+  const thumbBar = document.getElementById("mobileThumbBar");
+  const rfqSection = document.getElementById("rfq");
+  if (thumbBar && rfqSection && "IntersectionObserver" in window) {
+    const rfqObserver = new IntersectionObserver(
+      (entries) => {
+        thumbBar.classList.toggle("is-hidden", Boolean(entries[0]?.isIntersecting));
+      },
+      { threshold: 0.15 }
+    );
+    rfqObserver.observe(rfqSection);
   }
 
   // 3. Interactive Rig Configurator
